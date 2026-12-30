@@ -1,0 +1,12 @@
+{$HOOK_DOMAIN} {
+    @github {
+        method POST
+        path /github-webhook/
+    }
+    handle @github {
+        reverse_proxy jenkins:8080
+    }
+    handle {
+        respond 404
+    }
+}

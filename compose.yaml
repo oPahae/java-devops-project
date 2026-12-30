@@ -1,0 +1,58 @@
+services:
+  jenkins:
+    build: ./jenkins
+    restart: unless-stopped
+    group_add: ["${DOCKER_GID:?Exécuter scripts/ci.sh}"]
+    ports: ["127.0.0.1:8081:8080"]
+    environment:
+      JAVA_OPTS: -Xmx700m
+    volumes:
+      - jenkins:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+  sonar:
+    image: sonarqube:community
+    restart: unless-stopped
+    ports: ["127.0.0.1:9000:9000"]
+    ulimits:
+      nofile: {soft: 131072, hard: 131072}
+      nproc: 8192
+    volumes:
+      - sonar:/opt/sonarqube/data
+      - extensions:/opt/sonarqube/extensions
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    network_mode: host
+    restart: unless-stopped
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--web.listen-address=127.0.0.1:9090", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=2d"]
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prom:/prometheus
+  grafana:
+    image: grafana/grafana:12.3.1
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      GF_SERVER_HTTP_ADDR: 127.0.0.1
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Exécuter scripts/ci.sh}
+    volumes:
+      - grafana:/var/lib/grafana
+      - ./monitoring/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/lab.yaml:ro
+      - ./monitoring/grafana/provider.yaml:/etc/grafana/provisioning/dashboards/lab.yaml:ro
+      - ./monitoring/grafana/dashboard.json:/opt/lab/dashboard.json:ro
+  hook:
+    image: caddy:2-alpine
+    profiles: ["hook"]
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      HOOK_DOMAIN: ${HOOK_DOMAIN:-localhost}
+    volumes:
+      - ./jenkins/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certs:/data
+volumes:
+  jenkins:
+  sonar:
+  extensions:
+  prom:
+  grafana:
+  certs:

@@ -1,0 +1,60 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: collector, namespace: devops}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: collector, namespace: devops}
+rules:
+  - apiGroups: ["", metrics.k8s.io]
+    resources: [pods]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: collector, namespace: devops}
+subjects:
+  - {kind: ServiceAccount, name: collector, namespace: devops}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: collector}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: collector, namespace: devops}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: collector}
+  template:
+    metadata:
+      labels: {app: collector}
+    spec:
+      serviceAccountName: collector
+      securityContext:
+        runAsUser: 10001
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: exporter
+          image: python:3.12-alpine
+          command: ["python", "-B", "/code/collector.py"]
+          resources:
+            requests: {memory: 24Mi, cpu: 10m}
+            limits: {memory: 64Mi, cpu: 150m}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: code, mountPath: /code}
+      volumes:
+        - name: code
+          configMap: {name: collector}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: collector, namespace: devops}
+spec:
+  selector: {app: collector}
+  ports:
+    - {port: 9100, targetPort: 9100}
