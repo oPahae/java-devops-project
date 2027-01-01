@@ -53,20 +53,36 @@ pipeline {
         stage('Docker build') {
             steps { sh 'docker build --pull -f docker/Dockerfile -t "$IMAGE" .' }
         }
+        
         stage('Docker Hub') {
             steps {
-                withCredentials([usernamePassword(credentialsId: 'dockerhub', usernameVariable: 'DH_USER', passwordVariable: 'DH_TOKEN')]) {
-                    sh '''
-                        set +x
-                        export DOCKER_CONFIG=$(mktemp -d)
-                        trap 'rm -rf "$DOCKER_CONFIG"' EXIT
-                        printf '%s' "$DH_TOKEN" | docker login -u "$DH_USER" --password-stdin
-                        docker push "$IMAGE" >push.log
-                        cat push.log
-                        sed -n 's/.*digest: \\(sha256:[0-9a-f]*\\).*/\\1/p' push.log | tail -1 >digest
-                        grep -Ex 'sha256:[0-9a-f]{64}' digest
-                    '''
+                retry(3) {
+                    withCredentials([usernamePassword(
+                        credentialsId: 'dockerhub',
+                        usernameVariable: 'DH_USER',
+                        passwordVariable: 'DH_TOKEN'
+                    )]) {
+                        sh '''
+                            set +x
+                            export DOCKER_CONFIG=$(mktemp -d)
+                            trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+
+                            printf '%s' "$DH_TOKEN" | docker login -u "$DH_USER" --password-stdin
+
+                            if docker push "$IMAGE" >push.log 2>&1; then
+                                cat push.log
+                            else
+                                status=$?
+                                cat push.log
+                                exit "$status"
+                            fi
+
+                            sed -n 's/.*digest: \\(sha256:[0-9a-f]*\\).*/\\1/p' push.log | tail -1 >digest
+                            grep -Ex 'sha256:[0-9a-f]{64}' digest
+                        '''
+                    }
                 }
+
                 archiveArtifacts artifacts: 'digest'
             }
         }
